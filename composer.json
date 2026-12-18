@@ -9,7 +9,7 @@
         }
     ],
     "require": {
-        "doctrine/collections": "*",
+        "doctrine/collections": "^1.4 || ^2.0",
         "brightnucleus/exceptions": ">=0.2.0"
     },
     "require-dev": {

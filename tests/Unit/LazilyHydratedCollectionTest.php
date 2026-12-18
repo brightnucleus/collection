@@ -281,6 +281,24 @@ final class LazilyHydratedCollectionTest extends TestCase
     }
 
     /**
+     * @covers \BrightNucleus\Collection\LazilyHydratedCollection::add
+     * @covers \BrightNucleus\Collection\LazilyHydratedCollection::hydrate
+     * @covers \BrightNucleus\Collection\LazilyHydratedCollection::toArray
+     */
+    public function test_writes_hydrate_once_and_append_after_existing_items()
+    {
+        $collection = new TestLazilyHydratedCollection();
+        $this->assertSame(0, $collection->getHydrationCount());
+
+        $collection->add('Item 4');
+        $this->assertSame(1, $collection->getHydrationCount());
+
+        $collection->add('Item 5');
+        $this->assertSame([ 'Item 1', 'Item 2', 'Item 3', 'Item 4', 'Item 5' ], $collection->toArray());
+        $this->assertSame(1, $collection->getHydrationCount());
+    }
+
+    /**
      * @covers \BrightNucleus\Collection\LazilyHydratedCollection::clear
      * @covers \BrightNucleus\Collection\LazilyHydratedCollection::isHydrated
      */

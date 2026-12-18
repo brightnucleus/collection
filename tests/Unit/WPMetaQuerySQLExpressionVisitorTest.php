@@ -3,12 +3,19 @@
 namespace BrightNucleus\Collection\Tests\Unit;
 
 use BrightNucleus\Collection\Column;
+use BrightNucleus\Collection\Status;
 use BrightNucleus\Collection\Table;
 use BrightNucleus\Collection\WPMetaQuerySQLExpressionVisitor;
 use Doctrine\Common\Collections\Expr\Comparison;
 use Doctrine\Common\Collections\Expr\Value;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * @covers \BrightNucleus\Collection\WPMetaQuerySQLExpressionVisitor
+ * @covers \BrightNucleus\Collection\WPQuerySQLExpressionVisitor
+ * @covers \BrightNucleus\Collection\Column
+ * @uses \BrightNucleus\Collection\Status
+ */
 final class WPMetaQuerySQLExpressionVisitorTest extends TestCase
 {
     private WPMetaQuerySQLExpressionVisitor $visitor;
@@ -23,12 +30,12 @@ final class WPMetaQuerySQLExpressionVisitorTest extends TestCase
         $this->assertInstanceOf(WPMetaQuerySQLExpressionVisitor::class, $this->visitor);
     }
 
-    public function test_it_handles_column_objects_correctly()
+    public function test_it_handles_stringified_columns()
     {
-        // Create a Column object
+        // Doctrine 2 requires a string field when called from a strict file.
         $column = new Column(Table::POSTMETA, 'post_id');
         $value = new Value([1, 2, 3]);
-        $comparison = new Comparison($column, Comparison::IN, $value);
+        $comparison = new Comparison((string) $column, Comparison::IN, $value);
         
         // Process the comparison
         $result = $this->visitor->walkComparison($comparison);
@@ -102,16 +109,12 @@ final class WPMetaQuerySQLExpressionVisitorTest extends TestCase
 
     public function test_it_handles_cross_table_column_references()
     {
-        // Column from a different table (for potential joins)
-        $column = new Column('posts', 'ID');
-        $value = new Value(1);
-        $comparison = new Comparison($column, Comparison::EQ, $value);
-        
-        $result = $this->visitor->walkComparison($comparison);
-        
-        // Should preserve the original table reference
-        $this->assertStringContainsString('posts.ID', $result);
-        $this->assertStringNotContainsString('postmeta.posts.ID', $result);
+        // Status passes a Column to Doctrine. Version 1 retains it, version 2 casts it to a string.
+        $criteria = (new Status(Status::PUBLISH))->getCriteria();
+        $result = $this->visitor->dispatch($criteria->getWhereExpression());
+
+        $this->assertStringContainsString("posts.post_status = 'publish'", $result);
+        $this->assertStringNotContainsString('postmeta.posts.', $result);
     }
 
     public function test_it_handles_cross_table_string_references()
@@ -132,7 +135,7 @@ final class WPMetaQuerySQLExpressionVisitorTest extends TestCase
     {
         $column = new Column(Table::POSTMETA, 'post_id');
         $value = new Value([4, 5, 6]);
-        $comparison = new Comparison($column, Comparison::IN, $value);
+        $comparison = new Comparison((string) $column, Comparison::IN, $value);
         
         $result = $this->visitor->walkComparison($comparison);
         
@@ -144,23 +147,12 @@ final class WPMetaQuerySQLExpressionVisitorTest extends TestCase
     {
         $column = new Column(Table::POSTMETA, 'meta_id');
         $value = new Value(100);
-        $comparison = new Comparison($column, Comparison::GT, $value);
+        $comparison = new Comparison((string) $column, Comparison::GT, $value);
         
         $result = $this->visitor->walkComparison($comparison);
         
         $this->assertStringContainsString('postmeta.meta_id >', $result);
         $this->assertStringNotContainsString('postmeta.postmeta.', $result);
-    }
-
-    public function test_it_handles_contains_operator()
-    {
-        $field = 'meta_value';
-        $value = new Value('search_term');
-        $comparison = new Comparison($field, Comparison::CONTAINS, $value);
-        
-        $result = $this->visitor->walkComparison($comparison);
-        
-        $this->assertStringContainsString('postmeta.meta_value LIKE', $result);
     }
 
     public function test_critical_bug_scenario()

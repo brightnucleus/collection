@@ -5,119 +5,63 @@ namespace BrightNucleus\Collection\Tests\Unit;
 use BrightNucleus\Collection\Column;
 use BrightNucleus\Collection\Criteria;
 use BrightNucleus\Collection\PostMetaQueryGenerator;
+use BrightNucleus\Collection\PostTypeQueryGenerator;
 use BrightNucleus\Collection\Table;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for PostMetaQueryGenerator
- * 
- * Note: These tests can't actually run the full query generation without WordPress,
- * so we focus on testing the visitor behavior with mocked $wpdb.
- * See Integration tests for full query generation tests.
+ * @covers \BrightNucleus\Collection\PostMetaQueryGenerator
+ * @covers \BrightNucleus\Collection\PostTypeQueryGenerator
+ * @covers \BrightNucleus\Collection\WPQueryGenerator
+ * @covers \BrightNucleus\Collection\WPMetaQuerySQLExpressionVisitor
+ * @covers \BrightNucleus\Collection\WPQuerySQLExpressionVisitor
+ * @covers \BrightNucleus\Collection\Column
  */
 final class PostMetaQueryGeneratorTest extends TestCase
 {
-    public function test_it_can_be_instantiated()
+    public function test_empty_criteria_have_no_where_clause(): void
     {
-        $criteria = Criteria::create();
+        $generator = new PostMetaQueryGenerator(Criteria::create());
+        self::assertSame('', $generator->getWhereClause());
+    }
+
+    public function test_column_objects_with_doctrine_expression_builder(): void
+    {
+        $column = new Column(Table::POSTMETA, 'post_id');
+        $criteria = Criteria::create()->where(Criteria::expr()->in((string) $column, [1, 2, 3]));
         $generator = new PostMetaQueryGenerator($criteria);
-        
-        $this->assertInstanceOf(PostMetaQueryGenerator::class, $generator);
+        self::assertSame('WHERE postmeta.post_id IN (1,2,3)', $generator->getWhereClause());
     }
 
     /**
-     * The following tests demonstrate the expected behavior but require WordPress
-     * They are included here as documentation of what should be tested
-     * in the Integration tests.
+     * @dataProvider fieldNames
      */
-    
-    public function test_column_objects_with_doctrine_expression_builder()
+    public function test_field_mapping(string $field, string $expected): void
     {
-        // Doctrine's ExpressionBuilder expects strings, not Column objects
-        // When we use Column objects, we need to convert them to strings
-        $column = new Column(Table::POSTMETA, 'post_id');
-        
-        // Column's __toString() returns "postmeta.post_id"
-        $this->assertEquals('postmeta.post_id', (string)$column);
-        
-        // This is what causes the bug - when the visitor receives "postmeta.post_id"
-        // as a string field, it adds another prefix
-        $expr = Criteria::expr();
-        
-        // Using the string representation directly
-        $criteria = Criteria::create()
-            ->where($expr->in((string)$column, [1, 2, 3]));
-        
-        // This test would fail with current implementation
-        // because it would generate "postmeta.postmeta.post_id"
-        $this->markTestIncomplete(
-            'This test requires WordPress to be loaded. See Integration tests.'
-        );
+        $criteria = Criteria::create()->where(Criteria::expr()->eq($field, 'sample'));
+        $generator = new PostMetaQueryGenerator($criteria);
+        self::assertSame("WHERE {$expected} = 'sample'", $generator->getWhereClause());
     }
 
-    public function test_field_already_prefixed()
+    public static function fieldNames(): array
     {
-        // When Doctrine converts Column to string, we get "postmeta.post_id"
-        $prefixedField = 'postmeta.post_id';
-        
-        $expr = Criteria::expr();
-        $criteria = Criteria::create()
-            ->where($expr->eq($prefixedField, 1));
-        
-        // This demonstrates the bug - the field already has a prefix
-        // but the visitor will add another one
-        $this->markTestIncomplete(
-            'This test requires WordPress to be loaded. See Integration tests.'
-        );
+        return [
+            'qualified field' => ['postmeta.post_id', 'postmeta.post_id'],
+            'plain field' => ['meta_key', 'postmeta.meta_key'],
+            'key' => ['key', 'postmeta.meta_key'],
+            'id' => ['id', 'postmeta.meta_id'],
+            'value' => ['value', 'postmeta.meta_value'],
+            'other table' => [(string) new Column(Table::POSTS, 'ID'), 'posts.ID'],
+        ];
     }
 
-    public function test_plain_field_names()
+    public function test_post_query_joins_metadata_using_a_column_value(): void
     {
-        // Plain field names should get prefixed correctly
-        $expr = Criteria::expr();
-        $criteria = Criteria::create()
-            ->where($expr->eq('meta_key', 'test_key'));
-        
-        // This should work correctly - plain field gets prefixed once
-        $this->markTestIncomplete(
-            'This test requires WordPress to be loaded. See Integration tests.'
-        );
-    }
-
-    public function test_field_mapping()
-    {
-        // Test that convenience mappings work
-        $expr = Criteria::expr();
-        
-        // 'key' should map to 'meta_key'
-        $criteria1 = Criteria::create()
-            ->where($expr->eq('key', 'test_key'));
-        
-        // 'id' should map to 'meta_id'
-        $criteria2 = Criteria::create()
-            ->where($expr->eq('id', 123));
-        
-        // 'value' should map to 'meta_value'
-        $criteria3 = Criteria::create()
-            ->where($expr->eq('value', 'test_value'));
-        
-        $this->markTestIncomplete(
-            'This test requires WordPress to be loaded. See Integration tests.'
-        );
-    }
-
-    public function test_cross_table_references()
-    {
-        // Column from a different table should not get our table prefix
-        $column = new Column('posts', 'ID');
-        
-        // This should preserve "posts.ID" not become "postmeta.posts.ID"
-        $expr = Criteria::expr();
-        $criteria = Criteria::create()
-            ->where($expr->eq((string)$column, 1));
-        
-        $this->markTestIncomplete(
-            'This test requires WordPress to be loaded. See Integration tests.'
-        );
+        $expression = Criteria::expr()->eq('postmeta.meta_key', 'color');
+        $criteria = Criteria::create()->where($expression);
+        $generator = new PostTypeQueryGenerator($criteria);
+        $where = "WHERE (postmeta.meta_key = 'color' AND postmeta.post_id = posts.ID)";
+        self::assertSame($where, $generator->getWhereClause());
+        self::assertSame($expression, $criteria->getWhereExpression());
     }
 }
